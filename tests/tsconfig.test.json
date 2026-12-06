@@ -1,0 +1,13 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "module": "commonjs",
+    "target": "es2019",
+    "jsx": "react-native",
+    "outDir": "../.test-build",
+    "rootDir": "../src",
+    "declaration": false,
+    "noEmitOnError": false
+  },
+  "include": ["../src/positionMemory/**/*"]
+}

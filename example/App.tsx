@@ -23,6 +23,7 @@ import ImageViewing from "../src/ImageViewing";
 import ImageList from "./components/ImageList";
 import ImageHeader from "./components/ImageHeader";
 import ImageFooter from "./components/ImageFooter";
+import { rememberAlbumPosition } from "../src/positionMemory";
 
 import { architecture } from "./data/architecture";
 import { travel } from "./data/travel";
@@ -31,14 +32,53 @@ import { food } from "./data/food";
 
 import { ImageSource } from "../src/@types";
 
+type AlbumData = ReadonlyArray<{
+  title?: string;
+  thumbnail: string;
+  original: string | number;
+}>;
+
+const ALBUM_IDS = {
+  travel: "album-travel",
+  architecture: "album-architecture",
+  food: "album-food",
+  city: "album-city",
+} as const;
+
 export default function App() {
   const [currentImageIndex, setImageIndex] = useState(0);
-  const [images, setImages] = useState(architecture);
+  const [images, setImages] = useState<AlbumData>(architecture);
+  const [activeAlbumId, setActiveAlbumId] = useState<string>(
+    ALBUM_IDS.architecture
+  );
   const [isVisible, setIsVisible] = useState(false);
 
-  const onSelect = (images, index) => {
+  const openAlbumAt = (albumId: string, album: AlbumData, index: number) => {
+    const sources = getImageSource(album);
+    const source = sources[index];
+    // An explicit thumbnail tap is the user's chosen page: seed the shared
+    // position store so the viewer opens exactly there (and survives re-entry).
+    rememberAlbumPosition(albumId, {
+      index,
+      itemKey:
+        typeof source === "number"
+          ? `${source}`
+          : source && typeof source.uri === "string"
+          ? source.uri
+          : undefined,
+    });
     setImageIndex(index);
     setImages(images);
+    setActiveAlbumId(albumId);
+    setIsVisible(true);
+  };
+
+  const resumeAlbum = (albumId: string, album: AlbumData) => {
+    // No explicit target: the viewer resolves the remembered position
+    // (stable key -> clamped index) for this album id.
+    setImageIndex(0);
+    setImages(album);
+    setActiveAlbumId(albumId);
     setIsVisible(true);
   };
 
@@ -58,12 +98,18 @@ export default function App() {
     <SafeAreaView style={styles.root}>
       <ImageList
         images={travel.map((image) => image.thumbnail)}
-        onPress={(index) => onSelect(travel, index)}
+        title="旅行 Travel"
+        onPress={(index) => openAlbumAt(ALBUM_IDS.travel, travel, index)}
+        onResume={() => resumeAlbum(ALBUM_IDS.travel, travel)}
         shift={0.25}
       />
       <ImageList
         images={architecture.map((image) => image.thumbnail)}
-        onPress={(index) => onSelect(architecture, index)}
+        title="建筑 Architecture"
+        onPress={(index) =>
+          openAlbumAt(ALBUM_IDS.architecture, architecture, index)
+        }
+        onResume={() => resumeAlbum(ALBUM_IDS.architecture, architecture)}
         shift={0.75}
       />
       <View style={styles.about}>
@@ -72,10 +118,12 @@ export default function App() {
       <ImageViewing
         images={getImageSource(images)}
         imageIndex={currentImageIndex}
+        albumId={activeAlbumId}
         presentationStyle="overFullScreen"
         visible={isVisible}
         onRequestClose={onRequestClose}
         onLongPress={onLongPress}
+        onImageIndexChange={setImageIndex}
         HeaderComponent={
           images === travel
             ? ({ imageIndex }) => {
@@ -92,12 +140,16 @@ export default function App() {
       />
       <ImageList
         images={food.map((image) => image.thumbnail)}
-        onPress={(index) => onSelect(food, index)}
+        title="美食 Food"
+        onPress={(index) => openAlbumAt(ALBUM_IDS.food, food, index)}
+        onResume={() => resumeAlbum(ALBUM_IDS.food, food)}
         shift={0.5}
       />
       <ImageList
         images={city.map((image) => image.thumbnail)}
-        onPress={(index) => onSelect(city, index)}
+        title="城市 City"
+        onPress={(index) => openAlbumAt(ALBUM_IDS.city, city, index)}
+        onResume={() => resumeAlbum(ALBUM_IDS.city, city)}
         shift={0.75}
       />
     </SafeAreaView>

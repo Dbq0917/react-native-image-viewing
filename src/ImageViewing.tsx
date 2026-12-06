@@ -8,6 +8,7 @@
 
 import React, { ComponentType, useCallback, useRef, useEffect } from "react";
 import {
+  AppState,
   Animated,
   Dimensions,
   StyleSheet,
@@ -22,9 +23,15 @@ import ImageDefaultHeader from "./components/ImageDefaultHeader";
 import StatusBarManager from "./components/StatusBarManager";
 
 import useAnimatedComponents from "./hooks/useAnimatedComponents";
-import useImageIndexChange from "./hooks/useImageIndexChange";
 import useRequestClose from "./hooks/useRequestClose";
 import { ImageSource } from "./@types";
+import { getImageKey } from "./positionMemory/keys";
+import { useAlbumPosition } from "./positionMemory/useAlbumPosition";
+import { getStoreForStorage } from "./positionMemory/storeRegistry";
+import {
+  PositionStorage,
+  ResolvedPosition,
+} from "./positionMemory/types";
 
 type Props = {
   images: ImageSource[];
@@ -34,6 +41,21 @@ type Props = {
   onRequestClose: () => void;
   onLongPress?: (image: ImageSource) => void;
   onImageIndexChange?: (imageIndex: number) => void;
+  /**
+   * Stable identity of the album/gallery. When provided, the viewer remembers
+   * the last page per album, restores it on re-entry and keeps every viewer
+   * instance sharing the same id in sync (even across pages/screens).
+   */
+  albumId?: string;
+  /**
+   * Restore the remembered position when the viewer opens. Defaults to `true`
+   * when `albumId` is set. Set to `false` to always start from `imageIndex`.
+   */
+  restorePosition?: boolean;
+  /** Custom persistence backend for album positions. */
+  positionStorage?: PositionStorage;
+  /** Called when a remembered position is resolved/clamped for the current list. */
+  onPositionRestored?: (resolved: ResolvedPosition) => void;
   presentationStyle?: ModalProps["presentationStyle"];
   animationType?: ModalProps["animationType"];
   backgroundColor?: string;
@@ -66,10 +88,27 @@ function ImageViewing({
   delayLongPress = DEFAULT_DELAY_LONG_PRESS,
   HeaderComponent,
   FooterComponent,
+  albumId,
+  restorePosition,
+  positionStorage,
+  onPositionRestored,
 }: Props) {
-  const imageList = useRef<VirtualizedList<ImageSource>>(null);
   const [opacity, onRequestCloseEnhanced] = useRequestClose(onRequestClose);
-  const [currentImageIndex, onScroll] = useImageIndexChange(imageIndex, SCREEN);
+  const {
+    index: currentImageIndex,
+    initialIndex,
+    onScrollEnd,
+    listRef: imageList,
+    onScrollToIndexFailed,
+  } = useAlbumPosition({
+    albumId,
+    images,
+    keyExtractor,
+    fallbackIndex: imageIndex,
+    restorePosition,
+    storage: positionStorage,
+    onPositionRestored,
+  });
   const [headerTransform, footerTransform, toggleBarsVisible] =
     useAnimatedComponents();
 
@@ -78,6 +117,37 @@ function ImageViewing({
       onImageIndexChange(currentImageIndex);
     }
   }, [currentImageIndex]);
+
+  // Persist the settled position as soon as the viewer closes so the last page
+  // survives even if the debounced write has not fired yet. The shared store
+  // record is never removed here, so other open instances keep their place.
+  useEffect(() => {
+    if (!visible || !albumId) {
+      return undefined;
+    }
+    return () => {
+      void getStoreForStorage(positionStorage)
+        .flush(albumId)
+        .catch(() => undefined);
+    };
+  }, [visible, albumId, positionStorage]);
+
+  // Flush as soon as the app is backgrounded so the last settled page is
+  // persisted even if the debounced write is still pending.
+  useEffect(() => {
+    if (!albumId) {
+      return undefined;
+    }
+    const handleAppStateChange = (state: string) => {
+      if (state === "background" || state === "inactive") {
+        void getStoreForStorage(positionStorage)
+          .flush(albumId)
+          .catch(() => undefined);
+      }
+    };
+    AppState.addEventListener("change", handleAppStateChange);
+    return () => AppState.removeEventListener("change", handleAppStateChange);
+  }, [albumId, positionStorage]);
 
   const onZoom = useCallback(
     (isScaled: boolean) => {
@@ -114,7 +184,11 @@ function ImageViewing({
           )}
         </Animated.View>
         <VirtualizedList
-          ref={imageList}
+          ref={
+            imageList as unknown as React.RefObject<
+              VirtualizedList<ImageSource>
+            >
+          }
           data={images}
           horizontal
           pagingEnabled
@@ -123,7 +197,7 @@ function ImageViewing({
           maxToRenderPerBatch={1}
           showsHorizontalScrollIndicator={false}
           showsVerticalScrollIndicator={false}
-          initialScrollIndex={imageIndex}
+          initialScrollIndex={initialIndex}
           getItem={(_, index) => images[index]}
           getItemCount={() => images.length}
           getItemLayout={(_, index) => ({
@@ -142,14 +216,11 @@ function ImageViewing({
               doubleTapToZoomEnabled={doubleTapToZoomEnabled}
             />
           )}
-          onMomentumScrollEnd={onScroll}
+          onMomentumScrollEnd={onScrollEnd}
+          onScrollToIndexFailed={onScrollToIndexFailed}
           //@ts-ignore
           keyExtractor={(imageSrc, index) =>
-            keyExtractor
-              ? keyExtractor(imageSrc, index)
-              : typeof imageSrc === "number"
-              ? `${imageSrc}`
-              : imageSrc.uri
+            getImageKey(imageSrc, index, keyExtractor)
           }
         />
         {typeof FooterComponent !== "undefined" && (
@@ -186,7 +257,29 @@ const styles = StyleSheet.create({
 });
 
 const EnhancedImageViewing = (props: Props) => (
-  <ImageViewing key={props.imageIndex} {...props} />
+  <SessionImageViewing {...props} />
 );
+
+/**
+ * Remount the viewer for every open session so the position hook re-resolves
+ * the opening index from the latest props and the shared store on the first
+ * frame (no flash at index 0). Within one session, `imageIndex` changes are
+ * handled imperatively by the hook instead of remounting.
+ */
+const SessionImageViewing = (props: Props) => {
+  const openSessionRef = useRef(0);
+  const wasVisibleRef = useRef(false);
+  if (props.visible && !wasVisibleRef.current) {
+    openSessionRef.current += 1;
+  }
+  wasVisibleRef.current = props.visible;
+
+  return (
+    <ImageViewing
+      key={`${props.albumId ?? "default-album"}:${openSessionRef.current}`}
+      {...props}
+    />
+  );
+};
 
 export default EnhancedImageViewing;

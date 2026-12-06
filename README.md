@@ -77,8 +77,87 @@ const [visible, setIsVisible] = useState(false);
 | `doubleTapToZoomEnabled` | Zoom image by double tap on it: default `true`                                                      | boolean                                                     | false    |
 | `HeaderComponent`        | Header component, gets current `imageIndex` as a prop                                               | component, function                                         | false    |
 | `FooterComponent`        | Footer component, gets current `imageIndex` as a prop                                               | component, function                                         | false    |
+| `albumId`                | Stable identity of the album/gallery. Enables per-album position memory and live sync between every viewer instance sharing the same id | string                                                      | false    |
+| `restorePosition`        | Restore the remembered page on open. Defaults to `true` when `albumId` is set; use `false` to always start from `imageIndex`          | boolean                                                     | false    |
+| `positionStorage`        | Custom async key/value storage for positions (defaults to React Native `AsyncStorage`/`localStorage` with an in-memory fallback)       | `PositionStorage`                                           | false    |
+| `onPositionRestored`     | Called with `{ index, match }` after a remembered position is resolved (`key`, `index`, `clamped` or `default`)                       | `(resolved: ResolvedPosition) => void`                     | false    |
 
 - type ImageSource = ImageURISource | ImageRequireSource
+
+## Remembering the last viewed image
+
+Pass a stable `albumId` (for example the backend album id) and the viewer
+remembers the settled page for that album:
+
+```jsx
+<ImageView
+  images={images}
+  imageIndex={0}
+  albumId="album-123"
+  visible={visible}
+  onRequestClose={() => setVisible(false)}
+/>
+```
+
+The position layer is built to survive the failure modes of a real album page:
+
+- **Re-entry** — the last page is restored when the same album is opened again.
+  The in-memory coordinator is synchronous, so the correct page is used on the
+  first frame; a persisted record from a cold start is applied immediately
+  after the async read.
+- **Multiple pages / instances** — every `ImageView` with the same `albumId`
+  shares one runtime `PositionStore` and subscribes to updates. Flipping in
+  one page scrolls the other instances too; closing one instance never clears
+  the shared position, so the remaining viewers keep their place.
+- **Shorter backend indexes** — a stored position is first relocated by the
+  image's stable key (`keyExtractor` / image `uri`). If the item is gone, the
+  numeric index is used while still in range; otherwise it is clamped to the
+  nearest valid page. The list never receives an out-of-range
+  `initialScrollIndex`, and a late correction scrolls the list, so a shortened
+  gallery can never leave a blank screen.
+- **Blocked / cleared storage** — all storage reads and writes are guarded.
+  The in-memory record is authoritative for the running session, writes are
+  coalesced to the latest position and retried with exponential backoff after
+  a rejection (a failed first write never disables later remembers). Corrupt
+  payloads and cleared storage are treated as misses and repaired.
+
+An explicit thumbnail tap can seed the exact page before opening, so a direct
+selection is never overridden by the remembered position:
+
+```jsx
+import ImageView, { rememberAlbumPosition } from "react-native-image-viewing";
+
+const openAt = (albumId, index, image) => {
+  rememberAlbumPosition(albumId, { index, itemKey: image.uri });
+  setImageIndex(index);
+  setAlbumId(albumId);
+  setVisible(true);
+};
+```
+
+On React Native versions without core `AsyncStorage`, inject any storage
+implementing `getItem` / `setItem` (for example
+[`@react-native-async-storage/async-storage`](https://github.com/react-native-async-storage/async-storage)
+or MMKV):
+
+```jsx
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+const positionStorage = {
+  getItem: (key) => AsyncStorage.getItem(key),
+  setItem: (key, value) => AsyncStorage.setItem(key, value),
+};
+
+<ImageView albumId="album-123" positionStorage={positionStorage} {/* ... */} />;
+```
+
+The framework-agnostic core (`PositionStore`, `resolvePosition`,
+`MemoryStorage`, ...) is exported from the package root and covered by a
+zero-dependency Node suite:
+
+```bash
+yarn test:memory
+```
 
 ## Contributing
 

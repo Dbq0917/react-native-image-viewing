@@ -18,6 +18,8 @@
   ],
   "scripts": {
     "build": "tsc",
+    "test:memory": "tsc -p tests/tsconfig.test.json && node tests/positionMemory.test.js",
+    "test": "yarn test:memory",
     "postversion": "yarn build"
   },
   "peerDependencies": {
