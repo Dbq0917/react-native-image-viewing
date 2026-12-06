@@ -24,6 +24,7 @@ import usePanResponder from "../../hooks/usePanResponder";
 import { getImageStyles, getImageTransform } from "../../utils";
 import { ImageSource } from "../../@types";
 import { ImageLoading } from "./ImageLoading";
+import { ImageLoadError } from "./ImageLoadError";
 
 const SWIPE_CLOSE_OFFSET = 75;
 const SWIPE_CLOSE_VELOCITY = 1.75;
@@ -39,6 +40,7 @@ type Props = {
   delayLongPress: number;
   swipeToCloseEnabled?: boolean;
   doubleTapToZoomEnabled?: boolean;
+  onImageLoaded?: () => void;
 };
 
 const ImageItem = ({
@@ -49,14 +51,32 @@ const ImageItem = ({
   delayLongPress,
   swipeToCloseEnabled = true,
   doubleTapToZoomEnabled = true,
+  onImageLoaded,
 }: Props) => {
   const imageContainer = useRef<ScrollView & NativeMethodsMixin>(null);
   const imageDimensions = useImageDimensions(imageSrc);
   const [translate, scale] = getImageTransform(imageDimensions, SCREEN);
   const scrollValueY = new Animated.Value(0);
   const [isLoaded, setLoadEnd] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [retryAttempt, setRetryAttempt] = useState(0);
 
-  const onLoaded = useCallback(() => setLoadEnd(true), []);
+  const onLoaded = useCallback(() => {
+    setLoadEnd(true);
+    setLoadError(false);
+    onImageLoaded?.();
+  }, [onImageLoaded]);
+
+  const onLoadError = useCallback(() => {
+    setLoadEnd(false);
+    setLoadError(true);
+  }, []);
+
+  const handleRetry = useCallback(() => {
+    setLoadError(false);
+    setLoadEnd(false);
+    setRetryAttempt((attempt) => attempt + 1);
+  }, []);
   const onZoomPerformed = useCallback(
     (isZoomed: boolean) => {
       onZoom(isZoomed);
@@ -132,12 +152,15 @@ const ImageItem = ({
       })}
     >
       <Animated.Image
+        key={`image-retry-${retryAttempt}`}
         {...panHandlers}
         source={imageSrc}
         style={imageStylesWithOpacity}
         onLoad={onLoaded}
+        onError={onLoadError}
       />
-      {(!isLoaded || !imageDimensions) && <ImageLoading />}
+      {(!isLoaded || !imageDimensions) && !loadError && <ImageLoading />}
+      {loadError && <ImageLoadError onRetry={handleRetry} />}
     </ScrollView>
   );
 };

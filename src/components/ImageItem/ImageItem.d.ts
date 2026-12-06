@@ -18,6 +18,7 @@ declare type Props = {
   delayLongPress: number;
   swipeToCloseEnabled?: boolean;
   doubleTapToZoomEnabled?: boolean;
+  onImageLoaded?: () => void;
 };
 
 declare const _default: React.MemoExoticComponent<({

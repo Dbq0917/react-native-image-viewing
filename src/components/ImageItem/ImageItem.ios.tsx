@@ -26,6 +26,7 @@ import useImageDimensions from "../../hooks/useImageDimensions";
 import { getImageStyles, getImageTransform } from "../../utils";
 import { ImageSource } from "../../@types";
 import { ImageLoading } from "./ImageLoading";
+import { ImageLoadError } from "./ImageLoadError";
 
 const SWIPE_CLOSE_OFFSET = 75;
 const SWIPE_CLOSE_VELOCITY = 1.55;
@@ -41,6 +42,7 @@ type Props = {
   delayLongPress: number;
   swipeToCloseEnabled?: boolean;
   doubleTapToZoomEnabled?: boolean;
+  onImageLoaded?: () => void;
 };
 
 const ImageItem = ({
@@ -51,10 +53,13 @@ const ImageItem = ({
   delayLongPress,
   swipeToCloseEnabled = true,
   doubleTapToZoomEnabled = true,
+  onImageLoaded,
 }: Props) => {
   const scrollViewRef = useRef<ScrollView>(null);
   const [loaded, setLoaded] = useState(false);
   const [scaled, setScaled] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [retryAttempt, setRetryAttempt] = useState(0);
   const imageDimensions = useImageDimensions(imageSrc);
   const handleDoubleTap = useDoubleTapToZoom(scrollViewRef, scaled, SCREEN);
 
@@ -113,6 +118,12 @@ const ImageItem = ({
     [imageSrc, onLongPress]
   );
 
+  const handleRetry = useCallback(() => {
+    setLoadError(false);
+    setLoaded(false);
+    setRetryAttempt((attempt) => attempt + 1);
+  }, []);
+
   return (
     <View>
       <ScrollView
@@ -130,16 +141,26 @@ const ImageItem = ({
           onScroll,
         })}
       >
-        {(!loaded || !imageDimensions) && <ImageLoading />}
+        {(!loaded || !imageDimensions) && !loadError && <ImageLoading />}
+        {loadError && <ImageLoadError onRetry={handleRetry} />}
         <TouchableWithoutFeedback
           onPress={doubleTapToZoomEnabled ? handleDoubleTap : undefined}
           onLongPress={onLongPressHandler}
           delayLongPress={delayLongPress}
         >
           <Animated.Image
+            key={`image-retry-${retryAttempt}`}
             source={imageSrc}
             style={imageStylesWithOpacity}
-            onLoad={() => setLoaded(true)}
+            onLoad={() => {
+              setLoaded(true);
+              setLoadError(false);
+              onImageLoaded?.();
+            }}
+            onError={() => {
+              setLoaded(false);
+              setLoadError(true);
+            }}
           />
         </TouchableWithoutFeedback>
       </ScrollView>

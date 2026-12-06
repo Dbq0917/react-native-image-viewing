@@ -1,0 +1,20 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "module": "commonjs",
+    "target": "es2019",
+    "jsx": "react",
+    "outDir": "../.test-build",
+    "rootDir": "../src",
+    "declaration": false,
+    "noEmitOnError": false
+  },
+  "include": [
+    "../src/preload/**/*",
+    "../src/components/ImageItem/**/*",
+    "../src/hooks/useDoubleTapToZoom.ts",
+    "../src/hooks/useImageDimensions.ts",
+    "../src/utils.ts",
+    "../src/@types/**/*"
+  ]
+}

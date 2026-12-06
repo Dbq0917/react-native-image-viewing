@@ -25,6 +25,8 @@ import useAnimatedComponents from "./hooks/useAnimatedComponents";
 import useImageIndexChange from "./hooks/useImageIndexChange";
 import useRequestClose from "./hooks/useRequestClose";
 import { ImageSource } from "./@types";
+import { useWindowedImagePreload } from "./preload/useWindowedImagePreload";
+import { PreloadExecutor, PreloadStorage } from "./preload/types";
 
 type Props = {
   images: ImageSource[];
@@ -42,6 +44,14 @@ type Props = {
   delayLongPress?: number;
   HeaderComponent?: ComponentType<{ imageIndex: number }>;
   FooterComponent?: ComponentType<{ imageIndex: number }>;
+  albumId?: string;
+  preloadEnabled?: boolean;
+  preloadRadius?: number;
+  preloadConcurrency?: number;
+  preloadRetryBaseMs?: number;
+  preloadRetryMaxMs?: number;
+  preloadStorage?: PreloadStorage;
+  preloadExecutor?: PreloadExecutor;
 };
 
 const DEFAULT_ANIMATION_TYPE = "fade";
@@ -66,12 +76,34 @@ function ImageViewing({
   delayLongPress = DEFAULT_DELAY_LONG_PRESS,
   HeaderComponent,
   FooterComponent,
+  albumId,
+  preloadEnabled = true,
+  preloadRadius,
+  preloadConcurrency,
+  preloadRetryBaseMs,
+  preloadRetryMaxMs,
+  preloadStorage,
+  preloadExecutor,
 }: Props) {
   const imageList = useRef<VirtualizedList<ImageSource>>(null);
   const [opacity, onRequestCloseEnhanced] = useRequestClose(onRequestClose);
   const [currentImageIndex, onScroll] = useImageIndexChange(imageIndex, SCREEN);
   const [headerTransform, footerTransform, toggleBarsVisible] =
     useAnimatedComponents();
+
+  const preloadQueue = useWindowedImagePreload({
+    enabled: visible && preloadEnabled,
+    images,
+    index: currentImageIndex,
+    keyExtractor,
+    albumId,
+    radius: preloadRadius,
+    maxConcurrency: preloadConcurrency,
+    retryBaseMs: preloadRetryBaseMs,
+    retryMaxMs: preloadRetryMaxMs,
+    storage: preloadStorage,
+    executor: preloadExecutor,
+  });
 
   useEffect(() => {
     if (onImageIndexChange) {
@@ -131,7 +163,7 @@ function ImageViewing({
             offset: SCREEN_WIDTH * index,
             index,
           })}
-          renderItem={({ item: imageSrc }) => (
+          renderItem={({ item: imageSrc, index }) => (
             <ImageItem
               onZoom={onZoom}
               imageSrc={imageSrc}
@@ -140,6 +172,13 @@ function ImageViewing({
               delayLongPress={delayLongPress}
               swipeToCloseEnabled={swipeToCloseEnabled}
               doubleTapToZoomEnabled={doubleTapToZoomEnabled}
+              onImageLoaded={() =>
+                preloadQueue.markImageLoaded(
+                  imageSrc,
+                  index,
+                  keyExtractor
+                )
+              }
             />
           )}
           onMomentumScrollEnd={onScroll}

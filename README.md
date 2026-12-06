@@ -75,10 +75,42 @@ const [visible, setIsVisible] = useState(false);
 | `backgroundColor`        | Background color of the modal in HEX (#000000EE)                                                    | string                                                      | false    |
 | `swipeToCloseEnabled`    | Close modal with swipe up or down: default `true`                                                   | boolean                                                     | false    |
 | `doubleTapToZoomEnabled` | Zoom image by double tap on it: default `true`                                                      | boolean                                                     | false    |
+| `albumId`                | Stable album identity for shared fetched-set persistence and legacy position migration; derived from image keys when omitted | string | false |
+| `preloadEnabled`         | Enable bounded nearby-image prefetching: default `true`                                             | boolean                                                     | false    |
+| `preloadRadius`          | Images on each side of the current page to prefetch: default `2`                                    | number                                                      | false    |
+| `preloadConcurrency`     | Maximum shared prefetch requests at once: default `3`, capped at `8`                                 | number                                                      | false    |
+| `preloadRetryBaseMs`      | Initial backoff for failed prefetch requests: default `1000`                                        | number                                                      | false    |
+| `preloadRetryMaxMs`       | Maximum retry backoff: default `30000`                                                              | number                                                      | false    |
+| `preloadStorage`          | Custom async key/value storage for the fetched set                                                  | `PreloadStorage`                                            | false    |
+| `preloadExecutor`         | Custom prefetch function for tests or non-RN image loaders                                         | `PreloadExecutor`                                           | false    |
 | `HeaderComponent`        | Header component, gets current `imageIndex` as a prop                                               | component, function                                         | false    |
 | `FooterComponent`        | Footer component, gets current `imageIndex` as a prop                                               | component, function                                         | false    |
 
 - type ImageSource = ImageURISource | ImageRequireSource
+
+## Image Preloading
+
+The viewer includes a runtime-wide prefetch queue instead of requesting every
+image in an album at once.
+
+- Only the current image and `preloadRadius` images on each side are scheduled;
+  priorities put the active page and immediate neighbors first.
+- All viewer windows in the same JavaScript runtime share one queue and one
+  deduplication map, so the same image key is never fetched twice concurrently
+  or after it has succeeded.
+- Successful keys are persisted best-effort. A cold start skips keys restored
+  from the new snapshot and can read the old plain position list
+  (`"0,1,2"`), JSON arrays, and common `fetched`/`positions` object shapes.
+- Failed requests retry with exponential backoff instead of restarting on every
+  page change. Storage corruption, missing storage, or `ENOSPC` are caught and
+  never block rendering or paging.
+- The built-in adapter uses React Native `AsyncStorage` when available, then
+  `localStorage`, then an in-memory fallback. Pass `preloadStorage` to use
+  `@react-native-async-storage/async-storage`, MMKV, or another store.
+
+The queue and storage helpers are exported from the package entry point as
+`ImagePreloadQueue`, `getSharedPreloadQueue`, `parseLegacyFetchedValue`, and
+related types.
 
 ## Contributing
 
@@ -86,6 +118,12 @@ To start contributing clone this repo and then run inside `react-native-image-vi
 
 ```bash
 yarn
+```
+
+Run the behavioral and render-component tests with:
+
+```bash
+yarn test
 ```
 
 Then go inside `example` folder and run:

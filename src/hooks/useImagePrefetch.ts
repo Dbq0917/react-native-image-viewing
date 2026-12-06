@@ -6,20 +6,24 @@
  *
  */
 
-import { useEffect } from "react";
-import { Image } from "react-native";
 import { ImageSource } from "../@types";
+import { useWindowedImagePreload } from "../preload/useWindowedImagePreload";
 
-const useImagePrefetch = (images: ImageSource[]) => {
-  useEffect(() => {
-    images.forEach((image) => {
-      //@ts-ignore
-      if (image.uri) {
-        //@ts-ignore
-        return Image.prefetch(image.uri);
-      }
-    });
-  }, []);
+/**
+ * Compatibility hook for callers that used the old whole-album prefetcher.
+ * It now delegates to the shared bounded window queue; pass the active index
+ * when available so only the current page and nearby images are requested.
+ */
+const useImagePrefetch = (
+  images: ImageSource[],
+  currentIndex: number = 0,
+  radius?: number
+) => {
+  useWindowedImagePreload({
+    images,
+    index: currentIndex,
+    radius,
+  });
 };
 
 export default useImagePrefetch;
